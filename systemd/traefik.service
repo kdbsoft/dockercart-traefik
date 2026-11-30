@@ -1,19 +1,43 @@
+# systemd unit for the dockercart-traefik edge.
+#
+# Install:
+#   sudo cp systemd/traefik.service /etc/systemd/system/dockercart-traefik.service
+#   sudo sed -i "s|/opt/dockercart-traefik|$(pwd)|g; s|^User=.*|User=$(id -un)|" \
+#       /etc/systemd/system/dockercart-traefik.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now dockercart-traefik
+#
+# Notes
+#   * WorkingDirectory must be the checkout of THIS repository (the compose files
+#     and .env are read from there).
+#   * User= must be the account that can talk to the engine socket: `docker` for
+#     rootful Docker (member of the docker group), the login user for rootless
+#     Podman. Running it as root also works but is not required here.
+#   * This unit does not touch the stores. Each store keeps its own lifecycle
+#     (`make start` inside its directory); the edge only routes them.
+
 [Unit]
-Description=Traefik (Docker Compose)
-Documentation=https://doc.traefik.io/traefik/
-Requires=docker.service
-After=docker.service network-online.target
+Description=Traefik v3 edge for DockerCart stores (dockercart-traefik)
+Documentation=https://github.com/kdbsoft/traefik
+After=network-online.target docker.service
 Wants=network-online.target
+Requires=docker.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=/home/debian/proxy
-Environment=COMPOSE_PROJECT_NAME=traefik
-ExecStart=/usr/bin/docker compose -f docker-compose.yml up -d
-ExecStop=/usr/bin/docker compose -f docker-compose.yml down --remove-orphans
-TimeoutStartSec=0
-# Restart handled by systemctl via enable; keep service considered active after ExecStart
+WorkingDirectory=/opt/dockercart-traefik
+# Compose project name comes from .env (COMPOSE_PROJECT_NAME); the explicit value
+# keeps systemd runs identical to manual `make up` runs.
+Environment=COMPOSE_PROJECT_NAME=dockercart-traefik
+ExecStartPre=/usr/bin/env bash scripts/preflight.sh --quiet
+ExecStart=/usr/bin/env bash -c '. scripts/lib.sh; setup_engine; build_compose_files; compose up -d --remove-orphans'
+ExecReload=/usr/bin/env bash -c '. scripts/lib.sh; setup_engine; build_compose_files; compose up -d --force-recreate'
+ExecStop=/usr/bin/env bash -c '. scripts/lib.sh; setup_engine; build_compose_files; compose down --remove-orphans'
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=180
+TimeoutStopSec=90
 
 [Install]
 WantedBy=multi-user.target
