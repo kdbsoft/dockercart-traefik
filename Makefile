@@ -23,6 +23,9 @@ VERSION := $(shell cat VERSION 2>/dev/null || echo dev)
 # Shared flags for every script invocation.
 export HTTP_ONLY DEV DNS PODMAN
 SCRIPT_ENV := HTTP_ONLY="$${HTTP_ONLY:-0}" DEV="$${DEV:-0}" DNS="$${DNS:-0}" PODMAN="$${PODMAN:-auto}"
+# The compose CLI for the engine-independent checks (docker compose v2 when
+# available, podman-compose otherwise).
+compose_cli = $$(if docker compose version >/dev/null 2>&1; then echo 'docker compose'; else echo 'podman-compose'; fi)
 
 .PHONY: help init up dev down restart stop status ps logs shell doctor stores \
         acme-status backup-acme new-store passwd upgrade pull lint test clean ci
@@ -119,10 +122,20 @@ lint: ## shellcheck + shell syntax + yaml parse + .env.example rendering
 	@shellcheck -x $(S)/*.sh
 	@printf 'bash -n...\n'
 	@for f in $(S)/*.sh; do bash -n "$$f"; done
+	@printf 'compose override merge rules...\n'
+	@python3 tests/check_compose_overrides.py
 	@printf 'compose config (.env.example)...\n'
-	@$(SCRIPT_ENV) bash -c '. $(S)/lib.sh; setup_engine; for mode in "" "HTTP_ONLY=1" "DEV=1" "DNS=1" "PODMAN=1"; do \
-		eval "$$mode"; [ -z "$$mode" ] || printf "  mode: %s\n" "$$mode"; \
-		build_compose_files; compose_config_template -q || exit 1; done'
+	@for combo in "-f docker-compose.yml" \
+		"-f docker-compose.yml -f docker-compose.no-redirect.yml" \
+		"-f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dev.yml" \
+		"-f docker-compose.yml -f docker-compose.dns.yml" \
+		"-f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dns.yml" \
+		"-f docker-compose.yml -f docker-compose.podman.yml" \
+		"-f docker-compose.yml -f docker-compose.dns.yml -f docker-compose.podman.yml" \
+		"-f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.podman.yml"; do \
+		printf '  %s\n' "$$combo"; \
+		$(call compose_cli) --env-file .env.example $$combo config -q || exit 1; \
+	done
 	@printf 'compose config (live .env, if present)...\n'
 	@if [ -f .env ]; then $(SCRIPT_ENV) bash -c '. $(S)/lib.sh; setup_engine; build_compose_files; compose config -q'; else printf '  skipped (no .env)\n'; fi
 	@printf 'yaml parse...\n'

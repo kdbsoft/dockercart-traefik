@@ -35,17 +35,28 @@ jobs:
             document-start: disable, truthy: disable, key-duplicates: enable}}' \
             docker-compose*.yml dynamic examples .github/workflows
 
-      - name: Compose renders in every supported mode
+      - name: Compose override merge rules (engine-independent)
+        run: python3 tests/check_compose_overrides.py
+
+      - name: Compose renders in every supported combination
         run: |
-          for mode in "" "HTTP_ONLY=1" "DEV=1" "DNS=1" "PODMAN=1" "HTTP_ONLY=1 DNS=1"; do
-            echo "== docker compose config with $mode"
-            env $mode docker compose --env-file .env.example -f docker-compose.yml config -q || exit 1
-          done
-          # explicit -f combinations, exactly as documented
-          docker compose --env-file .env.example -f docker-compose.yml \
-            -f docker-compose.no-redirect.yml -f docker-compose.dev.yml config -q
-          docker compose --env-file .env.example -f docker-compose.yml \
-            -f docker-compose.dns.yml -f docker-compose.podman.yml config -q
+          # Exactly the file lists `make up`/`make dev` can produce. Docker
+          # Compose is strict here and rejects duplicate sequence entries that
+          # podman-compose tolerates, so this step is the real gate.
+          while read -r combo; do
+            [ -n "$combo" ] || continue
+            echo "== docker compose $combo config"
+            docker compose --env-file .env.example $combo config -q || exit 1
+          done <<'COMBOS'
+          -f docker-compose.yml
+          -f docker-compose.yml -f docker-compose.no-redirect.yml
+          -f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dev.yml
+          -f docker-compose.yml -f docker-compose.dns.yml
+          -f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dns.yml
+          -f docker-compose.yml -f docker-compose.podman.yml
+          -f docker-compose.yml -f docker-compose.dns.yml -f docker-compose.podman.yml
+          -f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.podman.yml
+          COMBOS
 
       - name: Every resolver is a CLI flag (DockerCart greps `docker inspect .Args`)
         run: |
