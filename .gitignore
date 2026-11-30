@@ -1,20 +1,32 @@
 # Traefik / ACME
+#
+# The ACME store is the single most expensive thing to lose on a multi-store host:
+# a lost acme.json means every certificate is re-issued, and Let's Encrypt rate
+# limits ("5 duplicate certificates per week", "50 certificates per registered
+# domain per week") then lock you out for a week. Never commit it.
 certs/
 acme.json
+acme-staging.json
+acme-dns.json
+*.pem
+*.key
 
-# Environment files
+# Local configuration and secrets
 .env
-*.env
+.env.*
+!.env.example
+dynamic/dashboard-users
+dynamic/*-users
+dynamic/secrets*.yml
+
+# Backups produced by `make backup-acme`
+backups/
 
 # OS / editors
 .DS_Store
 .vscode/
 .idea/
 
-# Dependencies
+# Tooling cache
 node_modules/
-
-# Keys / certs
-*.pem
-*.key
-*.crt
+.cache/

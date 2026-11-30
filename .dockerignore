@@ -1,0 +1,4 @@
+# The edge stack has no build context — nothing to send to the engine.
+# This file exists so `docker build .` in this directory fails fast instead of
+# shipping certs/ and .env to a daemon.
+*
