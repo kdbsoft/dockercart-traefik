@@ -161,7 +161,8 @@ if [ -n "$dashboard_pass" ]; then
     printf '%s\n' "$hash_line" > "${ROOT_DIR}/dynamic/dashboard-users"
     chmod 600 "${ROOT_DIR}/dynamic/dashboard-users"
     ok "dashboard user '${dashboard_user}' written to dynamic/dashboard-users"
-    if container_running "$(env_get TRAEFIK_CONTAINER_NAME 'traefik')"; then
+    ct="$(env_get TRAEFIK_CONTAINER_NAME 'traefik')"
+    if container_running "$ct" && container_is_ours "$ct"; then
         # The file provider watches YAML files only; basicauth reads usersFile when
         # the middleware is built. Without a reload the old password keeps working.
         warn "the running edge still has the old password — 'make restart' (or 'make passwd', which does it for you)"

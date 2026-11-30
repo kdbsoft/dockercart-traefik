@@ -149,7 +149,7 @@ if [ -f "$ENV_FILE" ]; then
         # Is that container really ours? A leftover Traefik from another project
         # (or another edge checkout) owns the name, the ports and the dashboard
         # host — the classic reason a fresh start silently does nothing.
-        owner="$("$DOCKER" inspect "$traefik_ct" --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null || true)"
+        owner="$(container_project "$traefik_ct")"
         if [ -n "$owner" ] && [ "$owner" != "$project" ]; then
             record error "container name '${traefik_ct}' is taken by compose project '${owner}' — stop it ('cd <that dir> && docker compose down') or set TRAEFIK_CONTAINER_NAME in .env"
         else

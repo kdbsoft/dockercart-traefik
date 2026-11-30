@@ -263,6 +263,23 @@ container_running() {
     [ "$("$DOCKER" inspect "$1" --format '{{.State.Running}}' 2>/dev/null)" = "true" ]
 }
 
+# container_project NAME — compose project that owns the container ("" when the
+# container was started by hand).
+container_project() {
+    [ -n "${DOCKER:-}" ] || return 0
+    "$DOCKER" inspect "$1" --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null || true
+}
+
+# container_is_ours NAME — the running container belongs to THIS checkout.
+# A leftover Traefik from another project owns the name, the ports and the
+# dashboard host, so "is something called traefik running" is the wrong question.
+container_is_ours() {
+    local owner
+    owner="$(container_project "$1")"
+    [ -z "$owner" ] && return 1
+    [ "$owner" = "$(env_get COMPOSE_PROJECT_NAME 'dockercart-traefik')" ]
+}
+
 # network_exists NAME
 network_exists() {
     [ -n "${DOCKER:-}" ] || return 1
