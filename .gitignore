@@ -19,6 +19,8 @@ dynamic/dashboard-users
 dynamic/*-users
 dynamic/secrets*.yml
 
+.mcp.json
+
 # Backups produced by `make backup-acme`
 backups/
 
