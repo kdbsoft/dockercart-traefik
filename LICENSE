@@ -1,6 +1,12 @@
 MIT License
 
 Copyright (c) 2025 Mykyta Tkachenko
+Copyright (c) 2026 kdbsoft (dockercart-traefik: multi-store DockerCart edge)
+
+This repository started as a fork of https://github.com/kdbsoft/traefik and keeps
+its MIT terms. The upstream copyright notice above is preserved as required; the
+multi-store additions (compose companions, dynamic configuration, scripts, docs)
+are released under the same license.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
