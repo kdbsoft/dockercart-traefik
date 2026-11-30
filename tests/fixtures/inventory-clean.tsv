@@ -1,0 +1,10 @@
+C	shop-a	shop-a_nginx	nginx	true	shop-a-network,traefik	yes
+R	shop-a_nginx	shop-a	shop-a	rule	Host(`a.example.com`)
+R	shop-a_nginx	shop-a	shop-a	entrypoints	websecure
+R	shop-a_nginx	shop-a	shop-a	tls.certresolver	letsencrypt
+S	shop-a_nginx	shop-a	shop-a	loadbalancer.server.port	80
+C	shop-b	shop-b_nginx	nginx	true	shop-b-network,traefik	yes
+R	shop-b_nginx	shop-b	shop-b	rule	Host(`b.example.com`)
+R	shop-b_nginx	shop-b	shop-b	entrypoints	websecure
+R	shop-b_nginx	shop-b	shop-b	tls.certresolver	letsencrypt
+S	shop-b_nginx	shop-b	shop-b	loadbalancer.server.port	80

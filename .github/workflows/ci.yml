@@ -1,0 +1,68 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint + offline tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck yamllint jq
+          shellcheck --version
+          docker compose version
+
+      - name: Shell syntax
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+
+      - name: ShellCheck
+        run: shellcheck -x scripts/*.sh
+
+      - name: YAML lint
+        run: |
+          yamllint -d '{extends: default, rules: {line-length: disable, comments: disable,
+            document-start: disable, truthy: disable, key-duplicates: enable}}' \
+            docker-compose*.yml dynamic examples .github/workflows
+
+      - name: Compose renders in every supported mode
+        run: |
+          for mode in "" "HTTP_ONLY=1" "DEV=1" "DNS=1" "PODMAN=1" "HTTP_ONLY=1 DNS=1"; do
+            echo "== docker compose config with $mode"
+            env $mode docker compose --env-file .env.example -f docker-compose.yml config -q || exit 1
+          done
+          # explicit -f combinations, exactly as documented
+          docker compose --env-file .env.example -f docker-compose.yml \
+            -f docker-compose.no-redirect.yml -f docker-compose.dev.yml config -q
+          docker compose --env-file .env.example -f docker-compose.yml \
+            -f docker-compose.dns.yml -f docker-compose.podman.yml config -q
+
+      - name: Every resolver is a CLI flag (DockerCart greps `docker inspect .Args`)
+        run: |
+          args="$(docker compose --env-file .env.example -f docker-compose.yml config)"
+          for resolver in letsencrypt letsencrypt-staging; do
+            echo "$args" | grep -q -- "--certificatesresolvers.${resolver}.acme.storage=" \
+              || { echo "missing resolver CLI flag: $resolver"; exit 1; }
+          done
+
+      - name: Inventory/conflict fixtures
+        run: |
+          INVENTORY_FILE=tests/fixtures/inventory-clean.tsv bash scripts/stores.sh --check --quiet
+          if INVENTORY_FILE=tests/fixtures/inventory-conflict.tsv bash scripts/stores.sh --check --quiet; then
+            echo "conflicting inventory was accepted"; exit 1
+          fi
+
+      - name: Scripts fail fast on missing arguments
+        run: |
+          if bash scripts/new-store.sh --nope 2>/dev/null; then echo "accepted a bogus flag"; exit 1; fi
+          if bash scripts/new-store.sh --domain not-a-fqdn 2>/dev/null; then echo "accepted a non-FQDN"; exit 1; fi
