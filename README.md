@@ -258,6 +258,10 @@ Full table with commands: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Contains work © 2025 Mykyta Tkachenko
-([kdbsoft/traefik](https://github.com/kdbsoft/traefik)); multi-store additions are
-released under the same terms.
+GNU General Public License v3.0 — see [LICENSE](LICENSE), matching the DockerCart
+platform itself.
+
+This repository started as a fork of [kdbsoft/traefik](https://github.com/kdbsoft/traefik)
+(MIT, © 2025 Mykyta Tkachenko) and reuses its structure. That upstream code is
+incorporated under the GPL here; the original MIT notice is preserved, with the
+change history, in [NOTICE](NOTICE).
