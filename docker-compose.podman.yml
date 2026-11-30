@@ -1,0 +1,23 @@
+# Podman companion — rootless Podman on a SELinux-enforcing host (Fedora/RHEL).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.podman.yml up -d
+#   # or: make up ENGINE=podman
+#
+# Two host-side facts make this file necessary:
+#
+# 1. The Docker socket path is different. Compose cannot expand
+#    ${XDG_RUNTIME_DIR} reliably (nesting ${...} inside a default breaks
+#    podman-compose), so set it explicitly in .env:
+#        DOCKER_SOCK=/run/user/1000/podman/podman.sock
+#    (`echo "$XDG_RUNTIME_DIR/podman/podman.sock"` prints the right value.)
+#
+# 2. SELinux (Enforcing) refuses the container access to the socket and to the
+#    bind-mounted ./certs and ./dynamic directories. The `:z` volume option
+#    cannot relabel a socket file, so SELinux confinement is lifted for this one
+#    container; `no-new-privileges` stays on.
+
+services:
+  traefik:
+    security_opt:
+      - no-new-privileges:true
+      - label:disable

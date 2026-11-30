@@ -1,0 +1,28 @@
+# Local development companion — dashboard over plain HTTP, no ACME.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.no-redirect.yml \
+#                  -f docker-compose.dev.yml up -d
+#   # or simply:
+#   make dev
+#
+# Why two files: the redirect has to go (entrypoint-level, cannot be bypassed per
+# router), which means restating `command:` in docker-compose.no-redirect.yml.
+# This file only rewrites labels, so it stays tiny and is safe to combine.
+#
+# Use a `.localhost` dashboard host in .env — browsers resolve those to loopback
+# without DNS or a certificate:
+#   DASHBOARD_HOST=dashboard.docker.localhost
+#
+# Labels are MERGED by Compose key-by-key, so every value set in
+# docker-compose.yml that must not apply in dev has to be overridden explicitly
+# (notably tls and tls.certresolver — otherwise Traefik tries to obtain a Let's
+# Encrypt certificate for a hostname that is not publicly resolvable).
+
+services:
+  traefik:
+    labels:
+      - "traefik.http.routers.api.entrypoints=web"
+      - "traefik.http.routers.api.service=api@internal"
+      - "traefik.http.routers.api.tls=false"
+      - "traefik.http.routers.api.tls.certresolver="
+      - "traefik.http.routers.api.middlewares=${DASHBOARD_MIDDLEWARES:-dashboard-auth@file}"

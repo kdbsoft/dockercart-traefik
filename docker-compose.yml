@@ -1,47 +1,166 @@
+# dockercart-traefik — Traefik v3 edge for a DockerCart multi-store host
+#
+# One Traefik instance in front of N independent DockerCart stores that all join
+# the same external Docker network (default name: `traefik`).
+#
+#   docker compose up -d          # production: HTTPS on 80/443, Let's Encrypt (HTTP-01)
+#   docker compose config         # validate before starting
+#   make help                     # everything else (init, doctor, stores, new-store, ...)
+#
+# Companion compose files are NEVER auto-loaded — pass them with -f when you need them:
+#   docker-compose.no-redirect.yml  stores that must answer over plain HTTP
+#                                   (DockerCart `--traefik` mode); see docs/multi-store.md
+#   docker-compose.dev.yml          local .localhost dashboard, no ACME
+#   docker-compose.podman.yml       Podman host (rootless socket, SELinux label:disable)
+#   docker-compose.dns.yml          extra DNS-01 resolver `le-dns` (wildcard certs)
+#
+# Everything is configured through CLI flags (not a static config file) on purpose:
+# DockerCart's own preflight (`scripts/traefik-resolver.sh`) discovers ACME resolvers
+# by grepping `docker inspect <container> .Args` for `--certificatesresolvers.<name>.`,
+# so a resolver that lives only in a YAML file would make every store abort its start.
+
+name: ${COMPOSE_PROJECT_NAME:-dockercart-traefik}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   traefik:
-    image: traefik:v3.6
-    container_name: traefik
+    image: ${TRAEFIK_IMAGE:-traefik:v3.8.0}
+    container_name: ${TRAEFIK_CONTAINER_NAME:-traefik}
     restart: unless-stopped
+    stop_grace_period: 30s
     security_opt:
       - no-new-privileges:true
-      - label:disable
-    networks:
-      - traefik
-    ports:
-      - "${WEB_PORT_EXTERNAL:-8080}:80"
-      - "${WEBSECURE_PORT_EXTERNAL:-8443}:443"
+    cap_drop:
+      - ALL
+    cap_add:
+      # Bind :80 and :443 inside the container.
+      - NET_BIND_SERVICE
+    logging: *default-logging
+    # Traefik writes nothing outside /certs; a read-only root filesystem keeps a
+    # compromised proxy from persisting anything in the container.
+    read_only: true
+    tmpfs:
+      - /tmp
     command:
-      - "--api.insecure=false"
+      # ---- global ---------------------------------------------------
+      - "--global.checknewversion=false"
+      - "--global.sendanonymoususage=false"
+
+      # ---- dashboard API (only via the router below, never insecure) --
       - "--api.dashboard=true"
-      - "--providers.docker=true"
-      - "--providers.docker.exposedbydefault=false"
-      - "--providers.docker.network=traefik"
+      - "--api.insecure=false"
+
+      # ---- entrypoints ---------------------------------------------
+      # DockerCart labels reference exactly these two names.
       - "--entryPoints.web.address=:80"
-      - "--entryPoints.websecure.address=:443"
       - "--entryPoints.web.http.sanitizePath=false"
+      # Header names may be aliased (X_Auth_User / X.Auth.User for X-Auth-User).
+      # PHP/nginx build one variable from all of them, so an aliased
+      # X-Forwarded-* header would let a client spoof what Traefik sets.
+      - "--entryPoints.web.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
+      - "--entryPoints.websecure.address=:443"
       - "--entryPoints.websecure.http.sanitizePath=false"
+      - "--entryPoints.websecure.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
       - "--entryPoints.websecure.http.tls=true"
+
+      # HTTP -> HTTPS. Removed by docker-compose.no-redirect.yml, which is
+      # required when a store runs DockerCart's HTTP mode (router on `web`):
+      # an entrypoint-level redirect cannot be bypassed per router.
       - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
       - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
-      # Let's Encrypt ACME (email is read from .env)
+      - "--entryPoints.web.http.redirections.entryPoint.permanent=true"
+
+      # ---- docker provider -----------------------------------------
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=unix:///var/run/docker.sock"
+      # Only containers that opt in with `traefik.enable=true` are routed.
+      - "--providers.docker.exposedbydefault=false"
+      # Store containers sit on <project>-network *and* traefik; tell Traefik
+      # which address to dial, otherwise it may pick the wrong one.
+      - "--providers.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "--providers.docker.watch=true"
+      # Keep routing a store while it is unhealthy (nginx/apache restarting):
+      # Traefik then answers 502/503 instead of the confusing 404 of a
+      # dropped service.
+      - "--providers.docker.allowEmptyServices=true"
+
+      # ---- file provider (dynamic/, mounted read-only) --------------
+      - "--providers.file.directory=/dynamic"
+      - "--providers.file.watch=true"
+
+      # ---- ACME: letsencrypt (HTTP-01) ------------------------------
+      # Resolver name matches DockerCart's default TRAEFIK_CERTRESOLVER.
       - "--certificatesresolvers.letsencrypt.acme.email=${LETSENCRYPT_EMAIL}"
       - "--certificatesresolvers.letsencrypt.acme.storage=/certs/acme.json"
       - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+
+      # ---- ACME: letsencrypt-staging (HTTP-01) ----------------------
+      # Point a store at it with TRAEFIK_CERTRESOLVER=letsencrypt-staging while
+      # testing: Let's Encrypt forbids duplicate certificate requests.
+      - "--certificatesresolvers.letsencrypt-staging.acme.email=${LETSENCRYPT_EMAIL}"
+      - "--certificatesresolvers.letsencrypt-staging.acme.storage=/certs/acme-staging.json"
+      - "--certificatesresolvers.letsencrypt-staging.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencrypt-staging.acme.caserver=${ACME_STAGING_CA_SERVER:-https://acme-staging-v02.api.letsencrypt.org/directory}"
+
+      # ---- ping (backs the container healthcheck) -------------------
+      - "--ping=true"
+
+      # ---- logs -----------------------------------------------------
+      - "--log.level=${LOG_LEVEL:-INFO}"
+      - "--log.format=${LOG_FORMAT:-json}"
+      - "--accesslog=${ACCESS_LOG:-true}"
+      - "--accesslog.format=${ACCESS_LOG_FORMAT:-json}"
+      - "--accesslog.bufferingSize=100"
+      - "--accesslog.fields.headers.names.RequestHost=keep"
+    ports:
+      # DockerCart derives every store URL from DOCKERCART_HTTP_PORT/HTTPS_PORT
+      # (80/443 => no port in the URL), so these must stay 80/443 in production.
+      - "${WEB_PORT_EXTERNAL:-80}:80"
+      - "${WEBSECURE_PORT_EXTERNAL:-443}:443"
+      # Optional HTTP/3 (not enabled by default): publish 443/udp here and add
+      # `--entryPoints.websecure.http3.enabled=true` to `command:` above.
     volumes:
-      - ${XDG_RUNTIME_DIR}/podman/podman.sock:/var/run/docker.sock:ro,z
+      # Read-only socket: Traefik only needs to read container metadata/events.
+      # Rootless Podman: set DOCKER_SOCK=/run/user/<uid>/podman/podman.sock in .env
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
       - ${CERTS_DIR:-./certs}:/certs
+      - ./dynamic:/dynamic:ro
+    environment:
+      - TZ=${TZ:-UTC}
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.dashboard.rule=Host(`${DASHBOARD_HOST}`)"
-      - "traefik.http.routers.dashboard.entrypoints=websecure"
-      - "traefik.http.routers.dashboard.service=api@internal"
-      - "traefik.http.routers.dashboard.tls=true"
-      - "traefik.http.routers.dashboard.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.dashboard.middlewares=auth"
-      - "traefik.http.middlewares.auth.basicauth.users=${BASICAUTH_USERS}"
+      # Without this label Traefik may dial the container on the compose network
+      # instead of the shared `traefik` network.
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+
+      - "traefik.http.routers.api.rule=Host(`${DASHBOARD_HOST}`)"
+      - "traefik.http.routers.api.entrypoints=websecure"
+      - "traefik.http.routers.api.service=api@internal"
+      - "traefik.http.routers.api.tls=true"
+      - "traefik.http.routers.api.tls.certresolver=${ACME_RESOLVER:-letsencrypt}"
+      # `dashboard-auth@file` reads dynamic/dashboard-users (created by `make init`).
+      # Add `,dashboard-allowlist@file` after copying examples/dashboard-allowlist.yml
+      # into dynamic/ to restrict the dashboard to known networks.
+      - "traefik.http.routers.api.middlewares=${DASHBOARD_MIDDLEWARES:-dashboard-auth@file}"
+    healthcheck:
+      # --ping=true above; no published port, the probe runs inside the container.
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - traefik
 
 networks:
   traefik:
+    # Shared with every DockerCart store: `docker network create traefik`
+    # (DockerCart declares it as `external: true`).
     name: ${TRAEFIK_NETWORK:-traefik}
     driver: bridge

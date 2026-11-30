@@ -1,0 +1,107 @@
+# DNS-01 companion — adds an ACME resolver that does not need port 80.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dns.yml up -d
+#   # a store opts in with: TRAEFIK_CERTRESOLVER=le-dns
+#
+# Use it when:
+#   * a store host cannot expose port 80 (ACME HTTP-01 impossible), or
+#   * you want one wildcard certificate per zone instead of one per shop
+#     (`*.example.com` — see examples/wildcard-store.yml; Let's Encrypt rate
+#     limits count registered domains, not subdomains), or
+#   * many stores share a zone and you keep hitting the "50 certificates per
+#     registered domain per week" limit.
+#
+# Wildcard certificates are NOT automatic: the certificate is requested from the
+# router's `tls.domains` labels, so the store's compose file needs the extra
+# labels from examples/wildcard-store.yml. Without them the resolver still works
+# well for per-domain certificates (no port 80, no HTTP-01 at all).
+#
+# Provider credentials live in .env and are passed through explicitly below —
+# only the variables listed here reach the container.
+#
+#   DNS_PROVIDER=cloudflare
+#   CF_DNS_API_TOKEN=...          # Zone:DNS:Edit — scope it to the zone
+#
+# Other lego providers use their own variable names (AWS_ACCESS_KEY_ID +
+# AWS_SECRET_ACCESS_KEY for route53, DO_AUTH_TOKEN for digitalocean, ...); add
+# the ones you need to `environment:` and to .env.
+#
+# `command:` is restated in full because Compose replaces the whole list.
+
+services:
+  traefik:
+    environment:
+      - TZ=${TZ:-UTC}
+      - DNS_PROVIDER=${DNS_PROVIDER}
+      - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN:-}
+      - CF_DNS_API_EMAIL=${CF_DNS_API_EMAIL:-}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_REGION=${AWS_REGION:-}
+      - DO_AUTH_TOKEN=${DO_AUTH_TOKEN:-}
+    command:
+      # ---- global ---------------------------------------------------
+      - "--global.checknewversion=false"
+      - "--global.sendanonymoususage=false"
+
+      # ---- dashboard API -------------------------------------------
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
+
+      # ---- entrypoints ---------------------------------------------
+      - "--entryPoints.web.address=:80"
+      - "--entryPoints.web.http.sanitizePath=false"
+      # Header names may be aliased (X_Auth_User / X.Auth.User for X-Auth-User).
+      # PHP/nginx build one variable from all of them, so an aliased
+      # X-Forwarded-* header would let a client spoof what Traefik sets.
+      - "--entryPoints.web.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
+      - "--entryPoints.websecure.address=:443"
+      - "--entryPoints.websecure.http.sanitizePath=false"
+      - "--entryPoints.websecure.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
+      - "--entryPoints.websecure.http.tls=true"
+      - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
+      - "--entryPoints.web.http.redirections.entryPoint.permanent=true"
+
+      # ---- docker provider -----------------------------------------
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=unix:///var/run/docker.sock"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "--providers.docker.watch=true"
+      - "--providers.docker.allowEmptyServices=true"
+
+      # ---- file provider -------------------------------------------
+      - "--providers.file.directory=/dynamic"
+      - "--providers.file.watch=true"
+
+      # ---- ACME: letsencrypt (HTTP-01) ------------------------------
+      - "--certificatesresolvers.letsencrypt.acme.email=${LETSENCRYPT_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/certs/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+
+      # ---- ACME: letsencrypt-staging (HTTP-01) ----------------------
+      - "--certificatesresolvers.letsencrypt-staging.acme.email=${LETSENCRYPT_EMAIL}"
+      - "--certificatesresolvers.letsencrypt-staging.acme.storage=/certs/acme-staging.json"
+      - "--certificatesresolvers.letsencrypt-staging.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencrypt-staging.acme.caserver=${ACME_STAGING_CA_SERVER:-https://acme-staging-v02.api.letsencrypt.org/directory}"
+
+      # ---- ACME: le-dns (DNS-01) ------------------------------------
+      - "--certificatesresolvers.le-dns.acme.email=${LETSENCRYPT_EMAIL}"
+      - "--certificatesresolvers.le-dns.acme.storage=/certs/acme-dns.json"
+      - "--certificatesresolvers.le-dns.acme.dnsChallenge.provider=${DNS_PROVIDER:-cloudflare}"
+      - "--certificatesresolvers.le-dns.acme.dnsChallenge.resolvers=1.1.1.1:53,8.8.8.8:53"
+      - "--certificatesresolvers.le-dns.acme.dnsChallenge.propagation.delayBeforeChecks=${DNS_PROPAGATION_DELAY:-0s}"
+      - "--certificatesresolvers.le-dns.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+
+      # ---- ping -----------------------------------------------------
+      - "--ping=true"
+
+      # ---- logs -----------------------------------------------------
+      - "--log.level=${LOG_LEVEL:-INFO}"
+      - "--log.format=${LOG_FORMAT:-json}"
+      - "--accesslog=${ACCESS_LOG:-true}"
+      - "--accesslog.format=${ACCESS_LOG_FORMAT:-json}"
+      - "--accesslog.bufferingSize=100"
+      - "--accesslog.fields.headers.names.RequestHost=keep"

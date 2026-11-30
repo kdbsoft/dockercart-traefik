@@ -1,0 +1,75 @@
+# Plain-HTTP companion — disables the entrypoint-level HTTP -> HTTPS redirect.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.no-redirect.yml up -d
+#
+# Needed when at least one store runs DockerCart in HTTP mode
+# (`make start ARGS="--traefik"`): that store's router is attached to the `web`
+# entrypoint only, so a global redirect on `web` would bounce its visitors to a
+# host that has no router on `websecure` (404 / Traefik default certificate).
+#
+# Traefik has no per-router opt-out for entrypoint-level redirects, so the
+# redirect lines are simply dropped from the command.
+#
+# Everything else — entrypoints, docker/file providers, ACME resolvers, logging —
+# is restated unchanged, because Compose REPLACES a list-valued `command:` as a
+# whole instead of merging it. Keep the two files in sync.
+#
+# `make up HTTP_ONLY=1` selects this file for you.
+
+services:
+  traefik:
+    command:
+      # ---- global ---------------------------------------------------
+      - "--global.checknewversion=false"
+      - "--global.sendanonymoususage=false"
+
+      # ---- dashboard API -------------------------------------------
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
+
+      # ---- entrypoints (no HTTP -> HTTPS redirect) -----------------
+      - "--entryPoints.web.address=:80"
+      - "--entryPoints.web.http.sanitizePath=false"
+      # Header names may be aliased (X_Auth_User / X.Auth.User for X-Auth-User).
+      # PHP/nginx build one variable from all of them, so an aliased
+      # X-Forwarded-* header would let a client spoof what Traefik sets.
+      - "--entryPoints.web.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
+      - "--entryPoints.websecure.address=:443"
+      - "--entryPoints.websecure.http.sanitizePath=false"
+      - "--entryPoints.websecure.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
+      - "--entryPoints.websecure.http.tls=true"
+
+      # ---- docker provider -----------------------------------------
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=unix:///var/run/docker.sock"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "--providers.docker.watch=true"
+      - "--providers.docker.allowEmptyServices=true"
+
+      # ---- file provider -------------------------------------------
+      - "--providers.file.directory=/dynamic"
+      - "--providers.file.watch=true"
+
+      # ---- ACME: letsencrypt (HTTP-01) ------------------------------
+      - "--certificatesresolvers.letsencrypt.acme.email=${LETSENCRYPT_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/certs/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+
+      # ---- ACME: letsencrypt-staging (HTTP-01) ----------------------
+      - "--certificatesresolvers.letsencrypt-staging.acme.email=${LETSENCRYPT_EMAIL}"
+      - "--certificatesresolvers.letsencrypt-staging.acme.storage=/certs/acme-staging.json"
+      - "--certificatesresolvers.letsencrypt-staging.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencrypt-staging.acme.caserver=${ACME_STAGING_CA_SERVER:-https://acme-staging-v02.api.letsencrypt.org/directory}"
+
+      # ---- ping -----------------------------------------------------
+      - "--ping=true"
+
+      # ---- logs -----------------------------------------------------
+      - "--log.level=${LOG_LEVEL:-INFO}"
+      - "--log.format=${LOG_FORMAT:-json}"
+      - "--accesslog=${ACCESS_LOG:-true}"
+      - "--accesslog.format=${ACCESS_LOG_FORMAT:-json}"
+      - "--accesslog.bufferingSize=100"
+      - "--accesslog.fields.headers.names.RequestHost=keep"
