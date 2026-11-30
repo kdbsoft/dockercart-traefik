@@ -4,8 +4,11 @@ This is the operating manual for the case the repository exists for: one Traefik
 edge, **N** independent DockerCart shops, one host. It covers naming, DNS, sizing,
 onboarding and offboarding, plus the failure modes that only appear at N > 1.
 
+- [Scope: one implementation of many](#scope-one-implementation-of-many)
+- [Scope: one implementation of many](#scope-one-implementation-of-many)
 - [Model](#model)
 - [Naming rules](#naming-rules)
+- [Sharing the proxy with other projects](#sharing-the-proxy-with-other-projects)
 - [DNS strategies](#dns-strategies)
 - [Onboarding a store](#onboarding-a-store)
 - [HTTP-only and self-signed stores](#http-only-and-self-signed-stores)
@@ -14,6 +17,20 @@ onboarding and offboarding, plus the failure modes that only appear at N > 1.
 - [Backups](#backups)
 - [Upgrades](#upgrades)
 - [Monitoring a fleet](#monitoring-a-fleet)
+
+## Scope: one implementation of many
+
+Nothing here is required by DockerCart. A stores fleet only needs a proxy that
+honours the contract (shared `traefik` network, `web`/`websecure` entrypoints, a
+resolver name matching each store's `TRAEFIK_CERTRESOLVER`, published 80/443, and
+unique router names).
+
+Use this repository when you want that proxy ready-made, together with the fleet
+tooling (`make stores` / `make doctor` / `make new-store`) and the ACME store kept
+in one place. Skip it when you already run a proxy you control — Traefik, nginx,
+Caddy, an ingress controller, a cloud load balancer: check your setup against the
+contract table in the README instead. The guidance below about naming, DNS and
+rate limits applies to any of those; the `make` commands do not.
 
 ## Model
 
@@ -64,7 +81,29 @@ Convention used by the helper: **project name = router name = first DNS label**
 (`shop-a.example.com` → `shop-a`). It is short, greppable in `docker ps`, and cannot
 drift between the two variables.
 
+## Sharing the proxy with other projects
+
+The proxy is not reserved for DockerCart. `--providers.docker.exposedbydefault=false`
+means only containers that ask for routing are routed, so other applications on the
+same host — another compose project, a plain `docker run`, a monitoring UI — can
+attach to the same `traefik` network and publish their own router labels.
+
+Consequences worth knowing:
+
+- `make stores` shows **every** routed container, not just DockerCart stores. That
+  is deliberate: Traefik has one flat namespace for router and service names, so a
+  name collision with an unrelated project breaks a shop exactly the same way.
+- Give non-DockerCart containers their own names and hosts; `make stores` reports
+  the conflict if they ever collide with a shop.
+- `make doctor` probes the certificate of every routed host it can parse from the
+  rules, including those of unrelated projects. Use `--no-cert` if some of them are
+  intentionally served by another proxy front.
+- If another Traefik project already owns the container name `traefik`, either stop
+  it or set `TRAEFIK_CONTAINER_NAME` here. `make preflight` names the owning project
+  instead of letting a start-up silently do nothing.
+
 ## DNS strategies
+
 
 | Strategy | Example | Certificate | Notes |
 |---|---|---|---|

@@ -29,6 +29,26 @@ cache, own search index, own lifecycle — and only share the external Docker ne
 Adding shop number 40 is a directory with its own `.env` plus one command — no
 change to this repository, no restart of the other shops, no shared database.
 
+### This is one implementation, not a requirement
+
+DockerCart does not depend on this repository, import it, or care which proxy you
+run. It only needs a small, well-defined set of things from whatever sits in front
+of it — the table in [The DockerCart contract](#the-dockercart-contract).
+
+That means:
+
+- already running Traefik, nginx, Caddy, HAProxy, a load balancer or your own
+  platform? Keep it. Check it against that table and leave this repo alone.
+- one shop per host with the built-in nginx and its own certificate? Also fine —
+  the Traefik modes are optional.
+- starting a new host that will hold many shops, or unhappy with the hand-rolled
+  proxy you have? This repository is a ready-made implementation of the contract,
+  and the scripts here (`make stores`, `make doctor`, `make new-store`) exist
+  because that is the part people get wrong at scale.
+
+Nothing in the list below is a DockerCart feature — it is what this implementation
+adds on top of the contract.
+
 - `traefik:v3.8.0`, HTTPS by default on **80/443**, Let's Encrypt out of the box
 - ACME resolvers `letsencrypt` and `letsencrypt-staging` as **CLI flags** (DockerCart
   verifies them before every `--traefik --le` start), optional `le-dns` for wildcards
@@ -102,9 +122,12 @@ make doctor          # real certificate served for shop-a.example.com
 
 ## The DockerCart contract
 
-Everything below is what DockerCart expects from the proxy. Break one and the
-failure is quiet (a 404, or Traefik's default self-signed certificate) rather than
-loud — which is why `make doctor` checks each of them.
+Everything below is what DockerCart expects from **any** proxy in the `--traefik`
+modes — these are platform requirements, not choices of this repository. Break one
+and the failure is quiet (a 404, or the proxy's default self-signed certificate)
+rather than loud, which is why `make doctor` checks each of them here.
+
+The last column says where this repository sets it. Yours will set it elsewhere.
 
 | Expectation | Why | Where it is set here |
 |---|---|---|
@@ -122,6 +145,13 @@ Traefik must **not** duplicate what the store's nginx already does: DockerCart's
 nginx sends HSTS, X-Frame-Options, X-Content-Type-Options, COOP and Referrer-Policy,
 and compresses its own responses. The middlewares in `dynamic/` are therefore opt-in
 rather than attached globally (Traefik has no global middleware anyway).
+
+Nothing in the contract mentions DockerCart specifically: any container on the
+host that sets `traefik.enable=true` gets routed, whatever project it belongs to.
+`exposedByDefault=false` means untouched containers are ignored, so this proxy can
+sit next to other applications (and other compose projects) that publish their own
+labels — `make stores` lists them all and only complains about real conflicts:
+the same router name, service name or `Host()` claimed twice.
 
 ## Certificates
 
@@ -253,8 +283,13 @@ Full table with commands: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 | | |
 |---|---|
-| DockerCart | any version that supports the `traefik` network mode (`make start ARGS="--traefik --le"`) |
+| DockerCart | any version that supports the `traefik` network mode (`make start ARGS="--traefik --le"`); this repository is one implementation of that mode's requirements, not a dependency |
 | Traefik | pinned to `v3.8.0`; `make upgrade V=v3.7.20` rolls back to the 3.7 line if needed (no config differences for this setup) |
+
+If you run your own proxy instead, the only things to honour are the contract
+above: the shared network name, the `web`/`websecure` entrypoints, an ACME
+resolver name that matches each store's `TRAEFIK_CERTRESOLVER`, published 80/443,
+and a router/service name unique per store.
 
 ## License
 
