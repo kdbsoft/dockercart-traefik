@@ -32,7 +32,7 @@ services:
   traefik:
     environment:
       - TZ=${TZ:-UTC}
-      - DNS_PROVIDER=${DNS_PROVIDER}
+      - DNS_PROVIDER=${DNS_PROVIDER:-cloudflare}
       - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN:-}
       - CF_DNS_API_EMAIL=${CF_DNS_API_EMAIL:-}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}

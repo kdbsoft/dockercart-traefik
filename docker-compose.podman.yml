@@ -18,6 +18,9 @@
 
 services:
   traefik:
+    # Only the option the base file does NOT set. Compose APPENDS sequences, so
+    # restating `no-new-privileges:true` here would render it twice and
+    # `docker compose config` rejects the result ("security_opt items at 0 and 1
+    # are equal"); podman-compose silently tolerates the duplicate.
     security_opt:
-      - no-new-privileges:true
       - label:disable
