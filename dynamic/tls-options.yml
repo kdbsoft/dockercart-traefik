@@ -1,0 +1,30 @@
+# Dynamic configuration — TLS options (file provider).
+#
+# The option named `default` needs no provider namespace: Traefik applies it to
+# every router that does not reference a TLS option explicitly — including the
+# DockerCart routers created from container labels (`tls=true` only), which
+# cannot define or name TLS options themselves (label-based providers cannot
+# carry TLS options). This is the one place where a file-provider setting does
+# affect all stores.
+#
+# Deliberately NOT set:
+#   * cipherSuites — Go's defaults are AEAD-only and include ECDSA suites; an
+#     explicit RSA-only list (as in older bare-metal configs) breaks stores whose
+#     Let's Encrypt certificate is ECDSA.
+#   * sniStrict — Traefik would reject every request whose SNI matches no
+#     certificate (health probes by IP, new domains before their first ACME
+#     issuance, monitoring that dials the bare IP). Enable it only if you also
+#     understand that failure mode.
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: false
+
+    # Opt-in stricter profile for a single store, referenced from a docker label
+    # (cross-provider references need the namespace):
+    #   traefik.http.routers.myshop.tls.options=modern@file
+    modern:
+      minVersion: VersionTLS13
+      sniStrict: false

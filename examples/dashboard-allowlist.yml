@@ -1,0 +1,23 @@
+# Optional dashboard IP allowlist.
+#
+#   1. copy this file into dynamic/  (Traefik watches that directory)
+#   2. replace the ranges below with your office/VPN/administrator networks
+#   3. add the middleware to the dashboard router in .env:
+#        DASHBOARD_MIDDLEWARES=dashboard-auth@file,dashboard-allowlist@file
+#   4. `make restart` (label change) — a plain edit of this file needs no restart
+#
+# Order matters: basicauth runs first so an unauthenticated scanner gets 401 and
+# never learns whether the network is allowed.
+#
+# IPv6: `sourceRange` accepts CIDRs, e.g. "2001:db8::/32".
+# Do NOT put 0.0.0.0/0 here — that makes the allowlist pointless.
+
+http:
+  middlewares:
+    dashboard-allowlist:
+      ipAllowList:
+        sourceRange:
+          - "127.0.0.1/32"
+          - "10.0.0.0/8"
+          - "192.168.0.0/16"
+          - "172.16.0.0/12"

@@ -1,0 +1,35 @@
+# Wildcard certificate for one DockerCart store (DNS-01 only).
+#
+# Requires docker-compose.dns.yml on the edge (resolver `le-dns`) and a DNS-01
+# capable provider configured in .env. This file is a compose OVERRIDE for the
+# STORE, not for this repository — copy it into the store checkout and start the
+# store with it in addition to its own files:
+#
+#   cd /srv/shops/shop-a
+#   docker compose -f docker-compose.traefik.yml -f docker-compose.traefik.le.yml \
+#                  -f wildcard-store.yml up -d
+#
+#   # and in the store's .env:
+#   TRAEFIK_CERTRESOLVER=le-dns
+#   DOCKERCART_DOMAIN=shop-a.example.com
+#
+# Why bother: one `*.example.com` certificate covers every shop in the zone, and
+# Let's Encrypt rate limits count registered domains — so the certificate is
+# issued once per zone per renewal instead of once per shop.
+#
+# Two labels are added to the store's nginx container:
+#   tls.domains[0].main  the zone (the certificate name)
+#   tls.domains[0].sans  the wildcard that must also be present
+# The router still matches the concrete shop hostname through its Host() rule;
+# `tls.domains` only says which names the certificate has to cover.
+#
+# CNAME trick for shops on customer domains: point
+# `_acme-challenge.customer.example` at `_acme-challenge.example.com` and the
+# zone's credentials can answer for it — no credentials per customer domain
+# (Traefik/lego supports CNAME delegation by default).
+
+services:
+  nginx:
+    labels:
+      - "traefik.http.routers.${DOCKERCART_ROUTER_NAME:-dockercart}.tls.domains[0].main=example.com"
+      - "traefik.http.routers.${DOCKERCART_ROUTER_NAME:-dockercart}.tls.domains[0].sans=*.example.com"
