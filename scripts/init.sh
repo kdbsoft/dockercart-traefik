@@ -142,7 +142,7 @@ if [ -z "$dashboard_pass" ]; then
     if [ -f "${ROOT_DIR}/dynamic/dashboard-users" ] && [ -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
         ok "dynamic/dashboard-users exists — keeping the current dashboard password"
     else
-        dashboard_pass="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 24)"
+        dashboard_pass="$(gen_password 24)"
         generated=1
     fi
 fi

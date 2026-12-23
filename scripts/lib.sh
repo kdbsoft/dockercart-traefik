@@ -40,6 +40,17 @@ repo_version() {
     fi
 }
 
+# gen_password [length] — random alphanumeric password (default: 24 chars).
+# Reads a fixed block from /dev/urandom and filters it; no `head -c` downstream,
+# so nothing gets SIGPIPE (which `set -o pipefail` would turn into exit 141).
+gen_password() {
+    local n="${1:-24}" raw=''
+    while [ "${#raw}" -lt "$n" ]; do
+        raw+="$(head -c 256 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9')"
+    done
+    printf '%s' "${raw:0:n}"
+}
+
 # env_get KEY [default] — read a raw value out of .env without sourcing it.
 # Used before validation, because sourcing a half-written .env can fail.
 env_get() {

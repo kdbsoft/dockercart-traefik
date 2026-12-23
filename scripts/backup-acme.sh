@@ -56,7 +56,10 @@ count="$(find "$backups_dir" -maxdepth 1 -type f -name 'acme-*.tar.gz' | wc -l |
 if [ "$count" -gt "$keep" ]; then
     excess=$((count - keep))
     # shellcheck disable=SC2012
-    find "$backups_dir" -maxdepth 1 -type f -name 'acme-*.tar.gz' | sort | head -n "$excess" \
+    # sed prints the first $excess lines but drains stdin, unlike head (which
+    # would SIGPIPE sort and, under pipefail, abort the script with 141).
+    find "$backups_dir" -maxdepth 1 -type f -name 'acme-*.tar.gz' | sort \
+        | sed -n "1,${excess}p" \
         | while IFS= read -r old; do
             rm -f "$old"
             info "pruned $(basename "$old")"

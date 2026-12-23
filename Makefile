@@ -88,7 +88,7 @@ new-store: ## scaffold the next shop: make new-store ARGS="--domain shop.example
 
 # -------------------------------------------------------------- maintenance ---
 passwd: ## reset the dashboard password (DASHBOARD_PASSWORD=x to choose it, else generated)
-	@pw="$${DASHBOARD_PASSWORD:-$$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 24)}"; \
+	@pw="$${DASHBOARD_PASSWORD:-$$(. $(S)/lib.sh; gen_password 24)}"; \
 	$(SCRIPT_ENV) bash $(S)/init.sh --dashboard-password "$$pw" $(ARGS) | tail -n 20; \
 	printf '\ndashboard password: %s   (user: %s)\n' "$$pw" "$${DASHBOARD_USER:-admin}"
 	@# The password file is read when the middleware is built, and the file provider
