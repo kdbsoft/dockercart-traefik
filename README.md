@@ -104,7 +104,7 @@ password file stays on disk, unused). To turn it back on: set the host and
 Then, for each shop:
 
 ```bash
-make new-store ARGS="--domain shop-a.example.com"
+make new-store DOMAIN=shop-a.example.com
 cd ~/dockercart-stores/shop-a
 make start ARGS="--traefik --le"
 ```

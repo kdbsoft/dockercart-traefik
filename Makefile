@@ -83,8 +83,8 @@ backup-acme: ## snapshot certs/ into backups/ (prunes to KEEP=10)
 	@$(SCRIPT_ENV) bash $(S)/backup-acme.sh
 
 # ------------------------------------------------------------------ stores ---
-new-store: ## scaffold the next shop: make new-store ARGS="--domain shop.example.com"
-	@$(SCRIPT_ENV) bash $(S)/new-store.sh $(ARGS)
+new-store: ## scaffold the next shop: make new-store DOMAIN=shop.example.com (or ARGS="--domain ...")
+	@$(SCRIPT_ENV) bash $(S)/new-store.sh $(if $(DOMAIN),--domain '$(DOMAIN)') $(ARGS)
 
 # -------------------------------------------------------------- maintenance ---
 passwd: ## reset the dashboard password (DASHBOARD_PASSWORD=x to choose it, else generated)

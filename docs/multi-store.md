@@ -135,7 +135,7 @@ cd /opt/dockercart-traefik
 make doctor
 
 # 2. scaffold (unique names, checks DNS-free conflicts, clones DockerCart)
-make new-store ARGS="--domain shop-b.example.com"
+make new-store DOMAIN=shop-b.example.com
 
 # 3. DNS: shop-b.example.com → this host (do it before the first HTTPS request)
 
@@ -207,7 +207,7 @@ Cloning a shop into a new one:
 cp -a shop-b shop-c
 cd shop-c
 rm -f .env                     # let the wizard create secrets for the clone
-make new-store ARGS="--domain shop-c.example.com"   # from the edge repo, refuses collisions
+make new-store DOMAIN=shop-c.example.com   # from the edge repo, refuses collisions
 ```
 
 Never clone `certs/` between hosts, and never copy `acme.json` — each host must run
