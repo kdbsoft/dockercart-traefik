@@ -62,6 +62,8 @@ is_port() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 [ "$JSON" = "1" ] || [ "$QUIET" = "1" ] || head1 "preflight"
 
 setup_engine
+ENGINE_ROOTLESS=0
+engine_is_rootless && ENGINE_ROOTLESS=1
 
 # ------------------------------------------------------------- engine -------
 if [ -z "$DOCKER" ]; then
@@ -76,15 +78,12 @@ else
     record ok "compose: ${COMPOSE[*]}"
 fi
 
-if [ "${ENGINE}" = "podman" ]; then
-    rootless="$("$DOCKER" info --format '{{.Host.Security.Rootless}}' 2>/dev/null || echo unknown)"
-    if [ "$rootless" = "true" ]; then
-        web_port="$(env_get WEB_PORT_EXTERNAL 80)"
-        tls_port="$(env_get WEBSECURE_PORT_EXTERNAL 443)"
-        if is_port "$web_port" && is_port "$tls_port"; then
-            if [ "$web_port" -lt 1024 ] || [ "$tls_port" -lt 1024 ]; then
-                record warn "rootless Podman cannot bind ${web_port}/${tls_port} unless net.ipv4.ip_unprivileged_port_start=0; use rootful Docker, or raise the ports in .env for local tests"
-            fi
+if [ "$ENGINE_ROOTLESS" = "1" ]; then
+    web_port="$(env_get WEB_PORT_EXTERNAL 80)"
+    tls_port="$(env_get WEBSECURE_PORT_EXTERNAL 443)"
+    if is_port "$web_port" && is_port "$tls_port"; then
+        if [ "$web_port" -lt 1024 ] || [ "$tls_port" -lt 1024 ]; then
+            record warn "rootless ${ENGINE} cannot publish host ports ${web_port}/${tls_port} unless net.ipv4.ip_unprivileged_port_start=0; use rootful Docker, or raise the ports in .env for local tests"
         fi
     fi
 fi
@@ -188,12 +187,47 @@ else
 fi
 
 # -------------------------------------------------------------- ACME files ---
+# Traefik runs with cap_drop: ALL (no CAP_DAC_OVERRIDE) as TRAEFIK_UID/GID.
+# A mode-600 ACME file owned by another uid is unreadable for Traefik, which
+# then disables its ACME resolvers — catch that here instead of at runtime.
+traefik_uid="$(env_get TRAEFIK_UID '0')"
+traefik_gid="$(env_get TRAEFIK_GID '0')"
+uid_ok=1
+expected_host_uid="$traefik_uid"
+rootless_note=''
+case "$traefik_uid" in
+    ''|*[!0-9]*) record error "TRAEFIK_UID must be numeric (got: '${traefik_uid}') — 'make init' fixes it"; uid_ok=0 ;;
+esac
+case "$traefik_gid" in
+    ''|*[!0-9]*) record error "TRAEFIK_GID must be numeric (got: '${traefik_gid}') — 'make init' fixes it"; uid_ok=0 ;;
+esac
+if [ "$uid_ok" = "1" ] && [ "$ENGINE_ROOTLESS" = "1" ]; then
+    if [ "$traefik_uid" = "0" ]; then
+        expected_host_uid="$(id -u)"
+        rootless_note=' via rootless uid mapping'
+    else
+        record error "TRAEFIK_UID=${traefik_uid} on a rootless engine maps to a subuid, not your host account — set TRAEFIK_UID=0 TRAEFIK_GID=0 (rootless container root maps to your host user)"
+    fi
+fi
+
+owner_error() {  # owner_error PATH ACTUAL
+    record error "${1} is owned by uid ${2}, but Traefik runs as uid ${traefik_uid} on the host as uid ${expected_host_uid}${rootless_note}; cap_drop: ALL removes CAP_DAC_OVERRIDE, so it cannot open mode-600 files owned by another user — run 'make init' as that owner or align TRAEFIK_UID/TRAEFIK_GID and cert ownership"
+}
+
 certs_dir="$(env_get CERTS_DIR './certs')"
 case "$certs_dir" in
     /*) certs_abs="$certs_dir" ;;
     *)  certs_abs="${ROOT_DIR}/${certs_dir#./}" ;;
 esac
 if [ -d "$certs_abs" ]; then
+    if [ "$uid_ok" = "1" ]; then
+        owner="$(stat -Lc '%u' "$certs_abs" 2>/dev/null || echo '?')"
+        if [ "$owner" = "$expected_host_uid" ]; then
+            record ok "certs directory ${certs_abs} owned by uid ${owner} (container uid ${traefik_uid})"
+        else
+            owner_error "${certs_abs}" "$owner"
+        fi
+    fi
     for f in acme.json acme-staging.json acme-dns.json; do
         # acme.json is the production store: mandatory. The other two belong to
         # optional resolvers (staging / DNS-01) and may legitimately be empty.
@@ -203,10 +237,23 @@ if [ -d "$certs_abs" ]; then
             fi
             continue
         fi
+        mode_bad=0
         case "$(stat -c '%a' "${certs_abs}/${f}" 2>/dev/null || echo '?')" in
-            600) record ok "${certs_abs}/${f} mode 600" ;;
-            *)   record error "${certs_abs}/${f} must be mode 600 (chmod 600) — ACME refuses to write otherwise" ;;
+            600) : ;;
+            *)   record error "${certs_abs}/${f} must be mode 600 (chmod 600) — ACME refuses to write otherwise"; mode_bad=1 ;;
         esac
+        owner_ok=1
+        owner=''
+        if [ "$uid_ok" = "1" ]; then
+            owner="$(stat -Lc '%u' "${certs_abs}/${f}" 2>/dev/null || echo '?')"
+            if [ "$owner" != "$expected_host_uid" ]; then
+                owner_error "${certs_abs}/${f}" "$owner"
+                owner_ok=0
+            fi
+        fi
+        if [ "$mode_bad" = "0" ] && [ "$owner_ok" = "1" ]; then
+            record ok "${certs_abs}/${f} mode 600, owner uid ${owner}"
+        fi
     done
 else
     record error "certs directory ${certs_abs} is missing — 'make init' creates it"
@@ -219,7 +266,12 @@ else
     if [ ! -f "${ROOT_DIR}/dynamic/dashboard-users" ] || [ ! -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
         record warn "dynamic/dashboard-users is missing — the dashboard router will be dropped (fail-closed); run 'make passwd'"
     else
-        record ok "dashboard password file present"
+        owner="$(stat -Lc '%u' "${ROOT_DIR}/dynamic/dashboard-users" 2>/dev/null || echo '?')"
+        if [ "$uid_ok" = "1" ] && [ "$owner" != "$expected_host_uid" ]; then
+            record error "dynamic/dashboard-users is owned by uid ${owner}, but Traefik runs as host uid ${expected_host_uid}${rootless_note}; run 'make init' or 'make passwd' as that user (or fix ownership)"
+        else
+            record ok "dashboard password file present"
+        fi
     fi
 fi
 

@@ -121,6 +121,76 @@ else
     ok "dashboard disabled (DASHBOARD_HOST is empty — no api router is created)"
 fi
 
+# ------------------------------------------------------ container identity ---
+# Traefik runs with cap_drop: ALL (no CAP_DAC_OVERRIDE), so the uid inside the
+# container has to own certs/acme*.json (mode 600) on the host. On rootful
+# engines that is the invoking account; on rootless Docker/Podman container
+# root is mapped to the invoking host user, so 0:0 is the portable value.
+rootless=0
+engine_is_rootless && rootless=1
+
+have_uid="$(env_get TRAEFIK_UID '')"
+have_gid="$(env_get TRAEFIK_GID '')"
+if [ -z "$have_uid" ] || [ -z "$have_gid" ]; then
+    if [ "$rootless" = "1" ]; then
+        want_uid=0
+        want_gid=0
+    else
+        want_uid="$(id -u)"
+        want_gid="$(id -g)"
+    fi
+    [ -n "$have_uid" ] || set_env TRAEFIK_UID "$want_uid"
+    [ -n "$have_gid" ] || set_env TRAEFIK_GID "$want_gid"
+fi
+traefik_uid="$(env_get TRAEFIK_UID '0')"
+traefik_gid="$(env_get TRAEFIK_GID '0')"
+case "$traefik_uid" in ''|*[!0-9]*) die "TRAEFIK_UID must be numeric (got: ${traefik_uid})" ;; esac
+case "$traefik_gid" in ''|*[!0-9]*) die "TRAEFIK_GID must be numeric (got: ${traefik_gid})" ;; esac
+
+if [ "$rootless" = "1" ]; then
+    if [ "$traefik_uid" = "0" ]; then
+        expected_host_uid="$(id -u)"
+        expected_host_gid="$(id -g)"
+    else
+        warn "TRAEFIK_UID=${traefik_uid} on rootless ${ENGINE} maps to a subuid, not your host account — 0:0 is normally required"
+        expected_host_uid="$traefik_uid"
+        expected_host_gid="$traefik_gid"
+    fi
+else
+    expected_host_uid="$traefik_uid"
+    expected_host_gid="$traefik_gid"
+fi
+ok "container user: ${traefik_uid}:${traefik_gid} (host uid ${expected_host_uid} owns certs/)"
+
+# Supplementary group for /var/run/docker.sock when Traefik is non-root.
+docker_gid="$(env_get DOCKER_GID '')"
+if [ -z "$docker_gid" ]; then
+    docker_sock="$(env_get DOCKER_SOCK '/var/run/docker.sock')"
+    if [ -S "$docker_sock" ]; then
+        docker_gid="$(stat -Lc '%g' "$docker_sock" 2>/dev/null || echo 0)"
+    else
+        docker_gid=0
+    fi
+    set_env DOCKER_GID "$docker_gid"
+fi
+case "$docker_gid" in ''|*[!0-9]*) die "DOCKER_GID must be numeric (got: ${docker_gid})" ;; esac
+
+# align_owner PATH — make sure the host account Traefik maps to owns PATH.
+# Root can fix ownership (e.g. after a previous root init); other users are
+# told exactly which uid is expected instead of hitting a bare EACCES later.
+align_owner() {
+    local path="$1" owner
+    owner="$(stat -Lc '%u' "$path" 2>/dev/null || true)"
+    [ -n "$owner" ] || return 0
+    [ "$owner" = "$expected_host_uid" ] && return 0
+    if [ "$(id -u)" = "0" ]; then
+        chown "${expected_host_uid}:${expected_host_gid}" "$path"
+        ok "aligned owner of ${path} (uid ${owner} -> ${expected_host_uid})"
+    else
+        die "${path} is owned by uid ${owner}, but Traefik runs as host uid ${expected_host_uid} (TRAEFIK_UID=${traefik_uid}); run 'make init' as the owner, adjust TRAEFIK_UID/TRAEFIK_GID in .env, or 'sudo chown -R ${expected_host_uid}:${expected_host_gid}' it"
+    fi
+}
+
 # ------------------------------------------------------ network + cert store ---
 network="$(env_get TRAEFIK_NETWORK 'traefik')"
 if network_exists "$network"; then
@@ -136,12 +206,14 @@ case "$certs_dir" in
     *)  certs_abs="${ROOT_DIR}/${certs_dir#./}" ;;
 esac
 mkdir -p "$certs_abs"
+align_owner "$certs_abs"
 chmod 700 "$certs_abs" 2>/dev/null || true
 for store in acme.json acme-staging.json acme-dns.json; do
     [ -f "${certs_abs}/${store}" ] || : > "${certs_abs}/${store}"
+    align_owner "${certs_abs}/${store}"
     chmod 600 "${certs_abs}/${store}"
 done
-ok "ACME store ready in ${certs_abs} (acme.json, acme-staging.json, acme-dns.json — mode 600)"
+ok "ACME store ready in ${certs_abs} (acme.json, acme-staging.json, acme-dns.json — mode 600, owner uid ${expected_host_uid})"
 
 # ------------------------------------------------------- dashboard password ----
 dashboard_user="$(env_get DASHBOARD_USER 'admin')"
@@ -163,6 +235,12 @@ elif [ -n "$DASHBOARD_PASSWORD_ARG" ]; then
     warn "the dashboard is disabled (DASHBOARD_HOST is empty) — --dashboard-password ignored"
 fi
 
+if [ -n "$current_dashboard" ] && [ -f "${ROOT_DIR}/dynamic/dashboard-users" ]; then
+    # An existing file is not rewritten when the password is kept, but Traefik
+    # still has to be able to read it as the unprivileged container user.
+    align_owner "${ROOT_DIR}/dynamic/dashboard-users"
+fi
+
 if [ -n "$current_dashboard" ] && [ -n "$dashboard_pass" ]; then
     if command -v htpasswd >/dev/null 2>&1; then
         hash_line="$(htpasswd -nbB "$dashboard_user" "$dashboard_pass")"
@@ -175,6 +253,7 @@ if [ -n "$current_dashboard" ] && [ -n "$dashboard_pass" ]; then
         *) die "'htpasswd -B' did not return a bcrypt hash: ${hash_line}" ;;
     esac
     printf '%s\n' "$hash_line" > "${ROOT_DIR}/dynamic/dashboard-users"
+    align_owner "${ROOT_DIR}/dynamic/dashboard-users"
     chmod 600 "${ROOT_DIR}/dynamic/dashboard-users"
     ok "dashboard user '${dashboard_user}' written to dynamic/dashboard-users"
     ct="$(env_get TRAEFIK_CONTAINER_NAME 'traefik')"

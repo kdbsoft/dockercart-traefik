@@ -84,7 +84,8 @@ make up          # starts Traefik; validates first and refuses to start on error
 make doctor      # everything green? then onboard the first store
 ```
 
-`make init` asks for two values and generates the rest:
+`make init` asks for two values and generates the rest (including the container
+identity below):
 
 - **Let's Encrypt email** — the ACME account for every shop on this host
 - **Dashboard hostname** — e.g. `dashboard.example.com` (DNS it at this host;
@@ -92,6 +93,12 @@ make doctor      # everything green? then onboard the first store
 - dashboard password — generated and printed **once**; re-generate with `make passwd`
   (it recreates the proxy, because the password file is read when the middleware is
   built and the file provider only watches YAML)
+- `TRAEFIK_UID` / `TRAEFIK_GID` (and `DOCKER_GID`) — the unprivileged host account
+  the Traefik process runs as. Traefik drops **all** capabilities, including
+  `CAP_DAC_OVERRIDE`, so it can only read/write `certs/acme*.json` (mode 600) when
+  that uid owns them. `make init` uses your host UID/GID on rootful Docker and
+  `0:0` on rootless Docker/Podman (where container root is mapped to your host
+  user). Do not run `make init` as root unless you intend the edge to run as root.
 
 The dashboard is **optional**. Leave the hostname empty (or enter `none`) and
 `make init` writes `DASHBOARD_HOST=` — no `api` router, no certificate request, no
@@ -140,7 +147,7 @@ The last column says where this repository sets it. Yours will set it elsewhere.
 | Expectation | Why | Where it is set here |
 |---|---|---|
 | External network **`traefik`** | stores declare `networks.traefik.external: true` | `docker-compose.yml`, `TRAEFIK_NETWORK` |
-| Entrypoints **`web`** (:80) and **`websecure`** (:443) | store labels reference them by name | `--entryPoints.web*` |
+| Entrypoints **`web`** (:80) and **`websecure`** (:443) | store labels reference them by name | `--entryPoints.web*` on unprivileged `:8000`/`:8443`, published as host 80/443 |
 | Resolver **`letsencrypt`** (+ optional `letsencrypt-staging`, `le-dns`) | `TRAEFIK_CERTRESOLVER` default in DockerCart | `--certificatesresolvers.*` |
 | Resolver names on the **command line** | DockerCart greps `docker inspect .Args` and aborts on a mismatch | all static config is CLI flags, no static YAML file |
 | Container named **`traefik`** | `docker logs traefik`, `TRAEFIK_CONTAINER_NAME` default | `TRAEFIK_CONTAINER_NAME` |
@@ -219,6 +226,13 @@ no restart.
 - The engine socket is mounted **read-only**; Traefik needs to read container
   metadata, nothing more. `no-new-privileges`, `cap_drop: ALL` and a read-only root
   filesystem (`tmpfs: /tmp`) limit the blast radius of a proxy compromise.
+- The container listens on unprivileged `:8000`/`:8443` (host ports 80/443 are
+  published to them) and runs as `TRAEFIK_UID`/`TRAEFIK_GID` (your host account on
+  rootful Docker, `0:0` mapped to your host user on rootless engines). Because
+  `cap_drop: ALL` removes `CAP_DAC_OVERRIDE`, `make init` aligns the owner of
+  `certs/` and `dynamic/dashboard-users` with that uid (and adds the socket's GID
+  via `group_add`). `make preflight`/`make doctor` fail loudly on an owner mismatch
+  instead of letting Traefik silently disable its ACME resolvers.
 - Read-only access to the socket is still root-equivalent on the host. On a
   multi-tenant box, put a socket proxy in front of it or run the edge on its own host.
 - `certs/` and `dynamic/dashboard-users` are mode 600/700 and git-ignored.
@@ -263,6 +277,9 @@ make up PODMAN=1          # or let it auto-detect (docker --version → podman)
 Rootless Podman cannot bind ports below 1024 unless
 `net.ipv4.ip_unprivileged_port_start=0`; for a local test use
 `WEB_PORT_EXTERNAL=8080` / `WEBSECURE_PORT_EXTERNAL=8443` in `.env`.
+Inside the container Traefik always uses unprivileged `:8000`/`:8443`; on
+rootless engines `make init` sets `TRAEFIK_UID=0` / `TRAEFIK_GID=0`, because
+container uid 0 is mapped to your host user and can read `certs/` directly.
 
 ## Troubleshooting
 
@@ -275,6 +292,7 @@ Rootless Podman cannot bind ports below 1024 unless
 | Cloudflare `Error 526` | origin certificate is Traefik's default one, or the zone is `Flexible` | fix the certificate; Cloudflare SSL mode **Full (strict)** |
 | `make up` refuses: "TCP port 80 is already in use" | another proxy (nginx, apache, an old Traefik) | stop it, or change `WEB_PORT_EXTERNAL` for tests |
 | Store restart-loops behind the proxy | the store's own problem (nginx log permissions, DB healthcheck) | `docker logs dockercart_nginx --tail 50`, then DockerCart's `make doctor` |
+| Traefik log: `permission denied` on `/certs/acme*.json`, resolvers disabled | `certs/` owned by a different uid than the container runs as (`cap_drop: ALL` has no `CAP_DAC_OVERRIDE`) | `make init` (writes `TRAEFIK_UID`/`TRAEFIK_GID` and fixes ownership if run as root), `make doctor` |
 | ACME fails with "connection refused" on 80 | DNS not pointing here yet, firewall, or Cloudflare "Always Use HTTPS" redirecting the challenge | `curl -I http://shop-a.example.com/.well-known/acme-challenge/probe` must reach the origin |
 
 Full table with commands: [docs/troubleshooting.md](docs/troubleshooting.md).

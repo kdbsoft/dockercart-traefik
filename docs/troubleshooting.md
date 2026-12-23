@@ -73,7 +73,8 @@ docker logs traefik --tail 200 | grep -iE 'acme|certificate resolver'
 | Resolver defined only in a YAML file | `make doctor` says "no --certificatesresolvers.<name>.* flag" | this repository keeps every resolver on the command line on purpose — CLI flags are what DockerCart verifies |
 | HTTP-01 cannot reach port 80 | log: `connection refused` / `timeout` during `http-01` challenge | open 80, remove the "Always Use HTTPS" redirect for the challenge path, check the DNS A record |
 | Rate limited | log: `too many certificates`, `rate limit` | wait, or switch the store to `letsencrypt-staging` while testing |
-| ACME store not writable | log: `unable to write acme.json` / permission denied | `make init` recreates it mode 600 |
+| ACME store not writable | log: `unable to write acme.json` / permission denied | check ownership: Traefik runs with `cap_drop: ALL` (no `CAP_DAC_OVERRIDE`) as `TRAEFIK_UID`/`TRAEFIK_GID`; `make init` aligns `certs/acme*.json` owner and mode 600, `make doctor` reports any uid mismatch |
+| Resolvers disabled right after start | log: `error opening acme.json: permission denied` from a root container whose certs are owned by the host user | run `make init` (on rootful Docker it sets `TRAEFIK_UID=$(id -u)` / `TRAEFIK_GID=$(id -g)` and rewrites `.env`; on rootless engines it keeps `0:0`) |
 
 Verify the challenge path reaches the origin **without** following redirects:
 
@@ -104,7 +105,8 @@ curl -sI http://shop-a.example.com/.well-known/acme-challenge/probe
 | `network 'traefik' is missing` | `make init` (or `docker network create traefik`) |
 | `dynamic/dashboard-users is missing` | `make passwd` (only when `DASHBOARD_HOST` is set) |
 | `certs/acme.json must be mode 600` | `chmod 600 certs/acme.json` |
-| rootless Podman cannot bind 80/443 | run rootful Docker, or set `WEB_PORT_EXTERNAL=8080` / `WEBSECURE_PORT_EXTERNAL=8443` for a test |
+| `certs/acme.json is owned by uid … but Traefik runs as …` | `make init` as the owning user, or `sudo chown -R <TRAEFIK_UID>:<TRAEFIK_GID> certs/` — `cap_drop: ALL` removes `CAP_DAC_OVERRIDE`, so a root container cannot read mode-600 files owned by another uid |
+| rootless Podman cannot bind 80/443 | run rootful Docker, or set `WEB_PORT_EXTERNAL=8080` / `WEBSECURE_PORT_EXTERNAL=8443` for a test (inside the container Traefik uses 8000/8443 regardless) |
 
 ## Dashboard
 

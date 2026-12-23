@@ -124,6 +124,27 @@ engine_name() {
     printf 'none'
 }
 
+# engine_is_rootless — true when container root is mapped to the invoking host
+# user (rootless Docker/Podman) instead of the host's uid 0. `make init` uses
+# this to choose TRAEFIK_UID/GID and preflight to resolve the host-side owner
+# of certs/.
+engine_is_rootless() {
+    [ -n "${DOCKER:-}" ] || return 1
+    local val=''
+    val="$("$DOCKER" info --format '{{.Host.Security.Rootless}}' 2>/dev/null || true)"
+    case "$val" in
+        true)  return 0 ;;
+        false) return 1 ;;
+    esac
+    # Docker's `info` has no .Host.Security field; rootless shows up as
+    # `name=rootless` in SecurityOptions.
+    if "$DOCKER" info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q 'rootless'; then
+        return 0
+    fi
+    "$DOCKER" info 2>/dev/null | grep -qE '^[[:space:]]*(name=)?[Rr]ootless' && return 0
+    return 1
+}
+
 # Engine CLI, always available as $DOCKER after setup_engine.
 setup_engine() {
     if command -v docker >/dev/null 2>&1; then

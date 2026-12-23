@@ -49,13 +49,13 @@ services:
       - "--api.insecure=false"
 
       # ---- entrypoints ---------------------------------------------
-      - "--entryPoints.web.address=:80"
+      - "--entryPoints.web.address=:8000"
       - "--entryPoints.web.http.sanitizePath=false"
       # Header names may be aliased (X_Auth_User / X.Auth.User for X-Auth-User).
       # PHP/nginx build one variable from all of them, so an aliased
       # X-Forwarded-* header would let a client spoof what Traefik sets.
       - "--entryPoints.web.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
-      - "--entryPoints.websecure.address=:443"
+      - "--entryPoints.websecure.address=:8443"
       - "--entryPoints.websecure.http.sanitizePath=false"
       - "--entryPoints.websecure.http.aliasHeadersStrategy=${ALIAS_HEADERS_STRATEGY:-delete}"
       - "--entryPoints.websecure.http.tls=true"
