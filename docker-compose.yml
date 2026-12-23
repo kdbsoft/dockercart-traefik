@@ -168,7 +168,10 @@ services:
 
 networks:
   traefik:
-    # Shared with every DockerCart store: `docker network create traefik`
-    # (DockerCart declares it as `external: true`).
+    # Shared with every DockerCart store: `make init` creates it with
+    # `docker network create traefik` (or `docker network create` by hand) and
+    # every store declares it external too. Keep it external here as well:
+    # Compose does not own the network, will not remove it on `make down`, and
+    # does not expect its own com.docker.compose.network label on it.
     name: ${TRAEFIK_NETWORK:-traefik}
-    driver: bridge
+    external: true

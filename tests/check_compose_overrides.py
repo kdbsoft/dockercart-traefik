@@ -119,6 +119,18 @@ def main() -> int:
     for field in ("image", "container_name", "command", "labels", "networks"):
         if field not in traefik:
             problems.append(f"{BASE}: services.traefik.{field} is missing")
+    networks = base.get("networks") or {}
+    traefik_net = networks.get("traefik") or {}
+    if traefik_net.get("external") is not True:
+        problems.append(
+            f"{BASE}: networks.traefik must be external: true — it is shared with "
+            "DockerCart stores and created by `make init`, so Compose must not "
+            "expect its com.docker.compose.network label or remove it"
+        )
+    if "driver" in traefik_net:
+        problems.append(
+            f"{BASE}: networks.traefik is external and must not set driver"
+        )
     command = traefik.get("command") or []
     for flag in COMMAND_MARKERS:
         if flag not in command:

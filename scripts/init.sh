@@ -192,6 +192,9 @@ align_owner() {
 }
 
 # ------------------------------------------------------ network + cert store ---
+# The network is shared with every store and declared external in both this
+# compose file and DockerCart's: create it without Compose labels so either
+# stack can attach to it (Compose does not complain about an unmanaged network).
 network="$(env_get TRAEFIK_NETWORK 'traefik')"
 if network_exists "$network"; then
     ok "Docker network '${network}' exists"
