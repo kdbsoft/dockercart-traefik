@@ -76,7 +76,7 @@ operations are new.
 ## Quick start
 
 ```bash
-git clone https://github.com/kdbsoft/traefik.git dockercart-traefik
+git clone https://github.com/kdbsoft/dockercart-traefik.git
 cd dockercart-traefik
 
 make init        # .env, `traefik` network, ACME store, dashboard password

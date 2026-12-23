@@ -18,7 +18,7 @@
 
 [Unit]
 Description=Traefik v3 edge for DockerCart stores (dockercart-traefik)
-Documentation=https://github.com/kdbsoft/traefik
+Documentation=https://github.com/kdbsoft/dockercart-traefik
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
