@@ -215,6 +215,6 @@ cat <<EOF
 
   Next:
     make up                  # start the edge (HTTPS on $(env_get WEB_PORT_EXTERNAL 80)/$(env_get WEBSECURE_PORT_EXTERNAL 443))
-    make new-store          # scaffold the first DockerCart store in ${SHOPS_DIR:-${HOME}/dockercart-stores}
+    make new-store DOMAIN=shop.example.com   # scaffold a DockerCart store in ${SHOPS_DIR:-${HOME}/dockercart-stores}
     make doctor             # diagnostics once at least one store runs
 EOF

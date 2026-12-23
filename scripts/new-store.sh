@@ -61,7 +61,14 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-[ -n "$DOMAIN" ] || die "--domain is required (e.g. --domain shop-b.example.com)"
+if [ -z "$DOMAIN" ]; then
+    # Under `make`, `--domain` never reaches this script (make parses options
+    # itself), so point at the invocation that actually works.
+    if [ "${MAKELEVEL:-0}" != "0" ]; then
+        die "domain is required: make new-store DOMAIN=shop-b.example.com"
+    fi
+    die "--domain is required (e.g. --domain shop-b.example.com)"
+fi
 case "$DOMAIN" in
     *.*) : ;;
     *) die "--domain must be a FQDN, got '${DOMAIN}'" ;;
