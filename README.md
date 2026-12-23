@@ -66,7 +66,7 @@ operations are new.
 
 ## Requirements
 
-| | |
+| Requirement | Details |
 |---|---|
 | Engine | Docker Engine 20.10+ with Compose v2, **or** rootful Podman (rootless works for testing, see [Podman](#podman)) |
 | Ports | **80** and **443** free on the host (Let's Encrypt HTTP-01 validates on 80; DockerCart derives store URLs from 443) |
@@ -308,7 +308,7 @@ Full table with commands: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Compatibility
 
-| | |
+| Component | Compatibility |
 |---|---|
 | DockerCart | any version that supports the `traefik` network mode (`make start ARGS="--traefik --le"`); this repository is one implementation of that mode's requirements, not a dependency |
 | Traefik | pinned to `v3.8.0`; `make upgrade V=v3.7.20` rolls back to the 3.7 line if needed (no config differences for this setup) |
