@@ -6,7 +6,8 @@
 #   * creates the shared `traefik` Docker network
 #   * creates the ACME store (certs/acme*.json, mode 600 — Let's Encrypt refuses
 #     to write into a file others can read)
-#   * writes the dashboard password file (bcrypt, dynamic/dashboard-users)
+#   * writes the dashboard password file (bcrypt, dynamic/dashboard-users) — skipped
+#     when no dashboard hostname is configured (the dashboard is optional)
 #   * validates every compose file combination
 #
 # Safe to re-run: existing values, files and the network are kept.
@@ -101,14 +102,23 @@ case "$current_email" in
 esac
 
 current_dashboard="$(env_get DASHBOARD_HOST '')"
+case "$current_dashboard" in
+    dashboard.example.com) current_dashboard='' ;;  # template placeholder = disabled
+esac
 if [ -n "$DASHBOARD_HOST_ARG" ]; then
     current_dashboard="$DASHBOARD_HOST_ARG"
-elif [ -z "$current_dashboard" ] || [ "$current_dashboard" = "dashboard.example.com" ]; then
-    current_dashboard="$(ask 'Dashboard hostname (e.g. dashboard.example.com, or dashboard.docker.localhost for local)' 'dashboard.example.com')"
+elif [ "$INTERACTIVE" = "1" ]; then
+    current_dashboard="$(ask 'Dashboard hostname (leave empty for no dashboard; dashboard.docker.localhost for local)' "$current_dashboard")"
 fi
+# "none"/"off"/"-" are friendlier ways to say "no dashboard"
+case "${current_dashboard,,}" in
+    none|off|no|disabled|-) current_dashboard='' ;;
+esac
+set_env DASHBOARD_HOST "$current_dashboard"
 if [ -n "$current_dashboard" ]; then
-    set_env DASHBOARD_HOST "$current_dashboard"
     ok "DASHBOARD_HOST=${current_dashboard}"
+else
+    ok "dashboard disabled (DASHBOARD_HOST is empty — no api router is created)"
 fi
 
 # ------------------------------------------------------ network + cert store ---
@@ -135,19 +145,25 @@ ok "ACME store ready in ${certs_abs} (acme.json, acme-staging.json, acme-dns.jso
 
 # ------------------------------------------------------- dashboard password ----
 dashboard_user="$(env_get DASHBOARD_USER 'admin')"
-dashboard_pass="$DASHBOARD_PASSWORD_ARG"
-dashboard_pass="${dashboard_pass:-$(env_get DASHBOARD_PASSWORD '')}"
+dashboard_pass=''
 generated=0
-if [ -z "$dashboard_pass" ]; then
-    if [ -f "${ROOT_DIR}/dynamic/dashboard-users" ] && [ -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
-        ok "dynamic/dashboard-users exists — keeping the current dashboard password"
-    else
-        dashboard_pass="$(gen_password 24)"
-        generated=1
+# A disabled dashboard needs no password file at all.
+if [ -n "$current_dashboard" ]; then
+    dashboard_pass="$DASHBOARD_PASSWORD_ARG"
+    dashboard_pass="${dashboard_pass:-$(env_get DASHBOARD_PASSWORD '')}"
+    if [ -z "$dashboard_pass" ]; then
+        if [ -f "${ROOT_DIR}/dynamic/dashboard-users" ] && [ -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
+            ok "dynamic/dashboard-users exists — keeping the current dashboard password"
+        else
+            dashboard_pass="$(gen_password 24)"
+            generated=1
+        fi
     fi
+elif [ -n "$DASHBOARD_PASSWORD_ARG" ]; then
+    warn "the dashboard is disabled (DASHBOARD_HOST is empty) — --dashboard-password ignored"
 fi
 
-if [ -n "$dashboard_pass" ]; then
+if [ -n "$current_dashboard" ] && [ -n "$dashboard_pass" ]; then
     if command -v htpasswd >/dev/null 2>&1; then
         hash_line="$(htpasswd -nbB "$dashboard_user" "$dashboard_pass")"
     else
@@ -180,13 +196,19 @@ fi
 
 # ---------------------------------------------------------------- summary -----
 head1 "Ready"
-cat <<EOF
-  Dashboard:  https://$(env_get DASHBOARD_HOST 'dashboard')   (user: ${dashboard_user})
-EOF
-if [ "$generated" = "1" ]; then
+if [ -n "$current_dashboard" ]; then
     cat <<EOF
+  Dashboard:  https://${current_dashboard}   (user: ${dashboard_user})
+EOF
+    if [ "$generated" = "1" ]; then
+        cat <<EOF
   Password:   ${dashboard_pass}     <-- shown once, save it now
               (regenerate any time: make passwd)
+EOF
+    fi
+else
+    cat <<EOF
+  Dashboard:  disabled (DASHBOARD_HOST is empty — no api router is created)
 EOF
 fi
 cat <<EOF

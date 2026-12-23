@@ -28,6 +28,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 BASE = "docker-compose.yml"
 COMPANIONS = [
     "docker-compose.no-redirect.yml",
+    "docker-compose.dashboard.yml",
     "docker-compose.dev.yml",
     "docker-compose.podman.yml",
     "docker-compose.dns.yml",

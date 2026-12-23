@@ -102,7 +102,7 @@ curl -sI http://shop-a.example.com/.well-known/acme-challenge/probe
 | `LETSENCRYPT_EMAIL is empty or still a placeholder` | set it: it is the ACME account for every shop |
 | `engine socket … does not exist` | Docker: `/var/run/docker.sock`; rootless Podman: `DOCKER_SOCK=/run/user/$(id -u)/podman/podman.sock` |
 | `network 'traefik' is missing` | `make init` (or `docker network create traefik`) |
-| `dynamic/dashboard-users is missing` | `make passwd` |
+| `dynamic/dashboard-users is missing` | `make passwd` (only when `DASHBOARD_HOST` is set) |
 | `certs/acme.json must be mode 600` | `chmod 600 certs/acme.json` |
 | rootless Podman cannot bind 80/443 | run rootful Docker, or set `WEB_PORT_EXTERNAL=8080` / `WEBSECURE_PORT_EXTERNAL=8443` for a test |
 
@@ -115,6 +115,7 @@ curl -sI http://shop-a.example.com/.well-known/acme-challenge/probe
 | New password does not work | the users file is read when the middleware is built, and the file provider only watches YAML files | `make restart` after editing `dynamic/dashboard-users` by hand |
 | Certificate error on `dashboard.*` | DNS not set, or `ACME_RESOLVER` not among the running resolvers | `make doctor` |
 | Want to restrict access by network | — | copy `examples/dashboard-allowlist.yml` into `dynamic/`, set `DASHBOARD_MIDDLEWARES=dashboard-auth@file,dashboard-allowlist@file`, `make restart` |
+| Want no dashboard at all | — | leave `DASHBOARD_HOST=` empty in `.env` (or enter `none` in `make init`), then `make restart` — the `api` router is not created |
 
 ## Store-side complaints
 

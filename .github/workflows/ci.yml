@@ -50,6 +50,8 @@ jobs:
           done <<'COMBOS'
           -f docker-compose.yml
           -f docker-compose.yml -f docker-compose.no-redirect.yml
+          -f docker-compose.yml -f docker-compose.dashboard.yml
+          -f docker-compose.yml -f docker-compose.dashboard.yml -f docker-compose.no-redirect.yml -f docker-compose.dev.yml
           -f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dev.yml
           -f docker-compose.yml -f docker-compose.dns.yml
           -f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dns.yml

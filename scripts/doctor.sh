@@ -88,9 +88,11 @@ else
     while IFS= read -r r; do
         [ -n "$r" ] && printf '  %s\n' "$r"
     done <<< "$resolvers"
-    dashboard_resolver="$(env_get ACME_RESOLVER 'letsencrypt')"
-    if ! printf '%s\n' "$resolvers" | grep -qx -- "$dashboard_resolver"; then
-        fail "ACME_RESOLVER=${dashboard_resolver} is not among the running resolvers — the dashboard certificate will never be issued"
+    if [ -n "$(env_get DASHBOARD_HOST '')" ]; then
+        dashboard_resolver="$(env_get ACME_RESOLVER 'letsencrypt')"
+        if ! printf '%s\n' "$resolvers" | grep -qx -- "$dashboard_resolver"; then
+            fail "ACME_RESOLVER=${dashboard_resolver} is not among the running resolvers — the dashboard certificate will never be issued"
+        fi
     fi
 fi
 
@@ -110,13 +112,15 @@ head1 "dynamic configuration"
 if [ -d "${ROOT_DIR}/dynamic" ]; then
     files=$(find "${ROOT_DIR}/dynamic" -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.toml' \) 2>/dev/null | wc -l)
     ok "${files} file-provider file(s) in dynamic/"
-    if [ -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
+    if [ -z "$(env_get DASHBOARD_HOST '')" ]; then
+        ok "dashboard disabled (DASHBOARD_HOST is empty — no password file needed)"
+    elif [ -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
         ok "dashboard password file present ($(wc -l < "${ROOT_DIR}/dynamic/dashboard-users" | tr -d ' ') user)"
     else
         fail "dynamic/dashboard-users is missing or empty — the dashboard router is dropped (fail-closed); run 'make passwd'"
     fi
 else
-    fail "dynamic/ is missing — the dashboard has no middleware and the container mounts a stale path"
+    fail "dynamic/ is missing — the container mounts a stale path and the file-provider middlewares are gone"
 fi
 
 # ---------------------------------------------------------------- 5. stores ---

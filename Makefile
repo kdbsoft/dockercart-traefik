@@ -43,7 +43,7 @@ init: ## prepare the host: .env, network, ACME store, dashboard password
 up: ## start (or update) the edge — validates first
 	@$(SCRIPT_ENV) bash $(S)/preflight.sh --quiet || { echo "refusing to start: fix the problems above" >&2; exit 1; }
 	@$(SCRIPT_ENV) bash -c '. $(S)/lib.sh; setup_engine; load_env; build_compose_files; compose_up'
-	@$(SCRIPT_ENV) bash -c '. $(S)/lib.sh; setup_engine; load_env; printf "edge: %s\n" "$$(env_get DASHBOARD_HOST dashboard)"'
+	@$(SCRIPT_ENV) bash -c '. $(S)/lib.sh; load_env; d="$$(env_get DASHBOARD_HOST "")"; printf "dashboard: %s\n" "$${d:-disabled}"'
 
 dev: ## local development: dashboard over HTTP, no ACME
 	@$(MAKE) up DEV=1
@@ -88,6 +88,9 @@ new-store: ## scaffold the next shop: make new-store ARGS="--domain shop.example
 
 # -------------------------------------------------------------- maintenance ---
 passwd: ## reset the dashboard password (DASHBOARD_PASSWORD=x to choose it, else generated)
+	@$(SCRIPT_ENV) bash -c '. $(S)/lib.sh; \
+		[ -n "$$(env_get DASHBOARD_HOST "")" ] || { \
+			echo "dashboard is disabled (DASHBOARD_HOST is empty in .env) — set a hostname, then re-run" >&2; exit 1; }'
 	@pw="$${DASHBOARD_PASSWORD:-$$(. $(S)/lib.sh; gen_password 24)}"; \
 	$(SCRIPT_ENV) bash $(S)/init.sh --dashboard-password "$$pw" $(ARGS) | tail -n 20; \
 	printf '\ndashboard password: %s   (user: %s)\n' "$$pw" "$${DASHBOARD_USER:-admin}"
@@ -130,6 +133,11 @@ lint: ## shellcheck + shell syntax + yaml parse + .env.example rendering
 		"-f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dev.yml" \
 		"-f docker-compose.yml -f docker-compose.dns.yml" \
 		"-f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.dns.yml" \
+		"-f docker-compose.yml -f docker-compose.dashboard.yml" \
+		"-f docker-compose.yml -f docker-compose.dashboard.yml -f docker-compose.dev.yml" \
+		"-f docker-compose.yml -f docker-compose.dashboard.yml -f docker-compose.no-redirect.yml -f docker-compose.dev.yml" \
+		"-f docker-compose.yml -f docker-compose.dashboard.yml -f docker-compose.dns.yml" \
+		"-f docker-compose.yml -f docker-compose.dashboard.yml -f docker-compose.podman.yml" \
 		"-f docker-compose.yml -f docker-compose.podman.yml" \
 		"-f docker-compose.yml -f docker-compose.dns.yml -f docker-compose.podman.yml" \
 		"-f docker-compose.yml -f docker-compose.no-redirect.yml -f docker-compose.podman.yml"; do \

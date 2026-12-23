@@ -79,7 +79,7 @@ operations are new.
 git clone https://github.com/kdbsoft/dockercart-traefik.git
 cd dockercart-traefik
 
-make init        # .env, `traefik` network, ACME store, dashboard password
+make init        # .env, `traefik` network, ACME store, (optional) dashboard password
 make up          # starts Traefik; validates first and refuses to start on errors
 make doctor      # everything green? then onboard the first store
 ```
@@ -92,6 +92,14 @@ make doctor      # everything green? then onboard the first store
 - dashboard password — generated and printed **once**; re-generate with `make passwd`
   (it recreates the proxy, because the password file is read when the middleware is
   built and the file provider only watches YAML)
+
+The dashboard is **optional**. Leave the hostname empty (or enter `none`) and
+`make init` writes `DASHBOARD_HOST=` — no `api` router, no certificate request, no
+password file. `docker-compose.dashboard.yml`, which carries the `api` router
+labels, is attached by `make` only when `DASHBOARD_HOST` is set. To turn a running
+dashboard off later: clear `DASHBOARD_HOST` in `.env` and `make restart` (the
+password file stays on disk, unused). To turn it back on: set the host and
+`make passwd`.
 
 Then, for each shop:
 
@@ -203,8 +211,9 @@ no restart.
 
 ## Security
 
-- The dashboard is served over HTTPS with BasicAuth and **fails closed** if
-  `dynamic/dashboard-users` is missing. Restrict it further by copying
+- When `DASHBOARD_HOST` is set, the dashboard is served over HTTPS with BasicAuth
+  and **fails closed** if `dynamic/dashboard-users` is missing. With an empty
+  `DASHBOARD_HOST` the `api` router is not created at all. Restrict it further by copying
   [`examples/dashboard-allowlist.yml`](examples/dashboard-allowlist.yml) into
   `dynamic/` and setting `DASHBOARD_MIDDLEWARES=dashboard-auth@file,dashboard-allowlist@file`.
 - The engine socket is mounted **read-only**; Traefik needs to read container

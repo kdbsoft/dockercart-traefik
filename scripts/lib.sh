@@ -158,10 +158,18 @@ setup_engine() {
 #   DEV=1        local dashboard over HTTP (implies HTTP_ONLY, adds -dev.yml)
 #   DNS=1        add the DNS-01 resolver (docker-compose.dns.yml)
 #   PODMAN=1     force the Podman override; PODMAN=0 disables auto-detection
+#
+# DASHBOARD_HOST is read from .env: when it is empty the dashboard router is not
+# attached at all (docker-compose.dashboard.yml is left out).
 COMPOSE_FILES=()
 build_compose_files() {
     COMPOSE_FILES=(-f docker-compose.yml)
     local http_only="${HTTP_ONLY:-0}" podman="${PODMAN:-auto}"
+    local dashboard_host="${DASHBOARD_HOST:-$(env_get DASHBOARD_HOST '')}"
+
+    if [ -n "$dashboard_host" ]; then
+        COMPOSE_FILES+=(-f docker-compose.dashboard.yml)
+    fi
 
     # dev needs the redirect gone (it only overrides labels, -no-redirect.yml
     # carries the matching `command:`), so dev always pulls it in first.

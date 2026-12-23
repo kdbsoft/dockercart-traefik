@@ -11,6 +11,8 @@
 #   docker-compose.no-redirect.yml  stores that must answer over plain HTTP
 #                                   (DockerCart `--traefik` mode); see docs/multi-store.md
 #   docker-compose.dev.yml          local .localhost dashboard, no ACME
+#   docker-compose.dashboard.yml    the dashboard router (`DASHBOARD_HOST` set); manual
+#                                   -f, `make` adds it whenever the host is configured
 #   docker-compose.podman.yml       Podman host (rootless socket, SELinux label:disable)
 #   docker-compose.dns.yml          extra DNS-01 resolver `le-dns` (wildcard certs)
 #
@@ -139,15 +141,10 @@ services:
       # instead of the shared `traefik` network.
       - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
 
-      - "traefik.http.routers.api.rule=Host(`${DASHBOARD_HOST}`)"
-      - "traefik.http.routers.api.entrypoints=websecure"
-      - "traefik.http.routers.api.service=api@internal"
-      - "traefik.http.routers.api.tls=true"
-      - "traefik.http.routers.api.tls.certresolver=${ACME_RESOLVER:-letsencrypt}"
-      # `dashboard-auth@file` reads dynamic/dashboard-users (created by `make init`).
-      # Add `,dashboard-allowlist@file` after copying examples/dashboard-allowlist.yml
-      # into dynamic/ to restrict the dashboard to known networks.
-      - "traefik.http.routers.api.middlewares=${DASHBOARD_MIDDLEWARES:-dashboard-auth@file}"
+      # The dashboard router (`traefik.http.routers.api.*`) is NOT defined here:
+      # it lives in docker-compose.dashboard.yml, which `make` adds only when
+      # DASHBOARD_HOST is set. An empty DASHBOARD_HOST therefore means no
+      # dashboard at all — no router, no certificate, no password file.
     healthcheck:
       # --ping=true above; no published port, the probe runs inside the container.
       test: ["CMD", "traefik", "healthcheck", "--ping"]

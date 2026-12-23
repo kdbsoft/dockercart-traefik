@@ -106,27 +106,31 @@ else
 
     dashboard_host="$(env_get DASHBOARD_HOST '')"
     if [ -z "$dashboard_host" ]; then
-        record error "DASHBOARD_HOST is empty — the dashboard router needs a hostname"
+        # Optional feature: an empty hostname means no dashboard at all
+        # (docker-compose.dashboard.yml is not attached, no password needed).
+        record ok "dashboard disabled (DASHBOARD_HOST is empty — no api router)"
     else
         case "$dashboard_host" in
+            dashboard.example.com)
+                record warn "DASHBOARD_HOST is still the template placeholder — set a real hostname or clear it to disable the dashboard" ;;
             *.localhost|*.local|localhost|127.0.0.1)
                 record warn "DASHBOARD_HOST=${dashboard_host} is a local name — fine for 'make dev', but no public certificate can be issued for it" ;;
             *) record ok "DASHBOARD_HOST=${dashboard_host}" ;;
         esac
-    fi
 
-    resolver="$(env_get ACME_RESOLVER 'letsencrypt')"
-    case "$resolver" in
-        letsencrypt|letsencrypt-staging) record ok "dashboard ACME resolver: ${resolver}" ;;
-        le-dns)
-            if [ ! -f "${ROOT_DIR}/docker-compose.dns.yml" ]; then
-                record error "ACME_RESOLVER=le-dns needs docker-compose.dns.yml"
-            else
-                record warn "ACME_RESOLVER=le-dns — start with DNS=1 so the le-dns resolver exists"
-            fi
-            ;;
-        *) record warn "ACME_RESOLVER=${resolver} is not one of letsencrypt, letsencrypt-staging, le-dns" ;;
-    esac
+        resolver="$(env_get ACME_RESOLVER 'letsencrypt')"
+        case "$resolver" in
+            letsencrypt|letsencrypt-staging) record ok "dashboard ACME resolver: ${resolver}" ;;
+            le-dns)
+                if [ ! -f "${ROOT_DIR}/docker-compose.dns.yml" ]; then
+                    record error "ACME_RESOLVER=le-dns needs docker-compose.dns.yml"
+                else
+                    record warn "ACME_RESOLVER=le-dns — start with DNS=1 so the le-dns resolver exists"
+                fi
+                ;;
+            *) record warn "ACME_RESOLVER=${resolver} is not one of letsencrypt, letsencrypt-staging, le-dns" ;;
+        esac
+    fi
 fi
 
 # ------------------------------------------------------------- networking ---
@@ -209,10 +213,14 @@ else
 fi
 
 # ------------------------------------------------------------- dynamic cfg ---
-if [ ! -f "${ROOT_DIR}/dynamic/dashboard-users" ] || [ ! -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
-    record warn "dynamic/dashboard-users is missing — the dashboard router will be dropped (fail-closed); run 'make passwd'"
+if [ -z "$(env_get DASHBOARD_HOST '')" ]; then
+    record ok "dashboard disabled — no password file needed"
 else
-    record ok "dashboard password file present"
+    if [ ! -f "${ROOT_DIR}/dynamic/dashboard-users" ] || [ ! -s "${ROOT_DIR}/dynamic/dashboard-users" ]; then
+        record warn "dynamic/dashboard-users is missing — the dashboard router will be dropped (fail-closed); run 'make passwd'"
+    else
+        record ok "dashboard password file present"
+    fi
 fi
 
 if grep -q 'usersFile:' "${ROOT_DIR}/dynamic/middlewares.yml" 2>/dev/null; then
